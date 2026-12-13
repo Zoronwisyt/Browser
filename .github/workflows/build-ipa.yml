@@ -1,0 +1,105 @@
+name: Build LiteBrowser IPA (iOS 10.3.3)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xcodegen and ldid
+        run: |
+          brew install xcodegen
+          command -v ldid >/dev/null 2>&1 || brew install ldid
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          xcodebuild -version
+
+      - name: Build unsigned arm64 Release app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project LiteBrowser.xcodeproj \
+            -scheme LiteBrowser \
+            -sdk iphoneos \
+            -configuration Release \
+            -arch arm64 \
+            IPHONEOS_DEPLOYMENT_TARGET=10.3 \
+            ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES=YES \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR="$PWD/build" \
+            build
+
+      - name: Ensure Swift standard libraries are embedded if referenced
+        run: |
+          set -euo pipefail
+          APP_BIN="build/LiteBrowser.app/LiteBrowser"
+          FW_DIR="build/LiteBrowser.app/Frameworks"
+          if otool -L "$APP_BIN" | grep -q "@rpath/libswift"; then
+            mkdir -p "$FW_DIR"
+            if ! ls "$FW_DIR"/libswift*.dylib >/dev/null 2>&1; then
+              xcrun swift-stdlib-tool \
+                --copy \
+                --scan-executable "$APP_BIN" \
+                --platform iphoneos \
+                --destination "$FW_DIR" \
+                --strip-bitcode || true
+            fi
+            if ! ls "$FW_DIR"/libswift*.dylib >/dev/null 2>&1; then
+              TOOLCHAIN_SWIFT=$(dirname "$(xcrun --find swift)")/../lib/swift-5.0/iphoneos
+              if [ -d "$TOOLCHAIN_SWIFT" ]; then
+                cp -f "$TOOLCHAIN_SWIFT"/libswift*.dylib "$FW_DIR"/ || true
+              fi
+            fi
+          fi
+
+      - name: Ad-hoc sign binary and frameworks
+        run: |
+          set -euo pipefail
+          APP_DIR="build/LiteBrowser.app"
+          if [ -d "$APP_DIR/Frameworks" ]; then
+            for dylib in "$APP_DIR"/Frameworks/*.dylib; do
+              [ -e "$dylib" ] || continue
+              codesign --remove-signature "$dylib" 2>/dev/null || true
+              ldid -S "$dylib"
+            done
+          fi
+          codesign --remove-signature "$APP_DIR/LiteBrowser" 2>/dev/null || true
+          ldid -S "$APP_DIR/LiteBrowser"
+
+      - name: Verify Mach-O and Info.plist
+        run: |
+          set -euo pipefail
+          APP_BIN="build/LiteBrowser.app/LiteBrowser"
+          file "$APP_BIN"
+          otool -L "$APP_BIN"
+          otool -l "$APP_BIN" | grep -A4 -E "LC_VERSION_MIN_IPHONEOS|LC_BUILD_VERSION|LC_DYLD_CHAINED_FIXUPS" || true
+          if [ -d "build/LiteBrowser.app/Frameworks" ]; then
+            ls -la "build/LiteBrowser.app/Frameworks/"
+          fi
+          plutil -p "build/LiteBrowser.app/Info.plist" | grep -E "MinimumOSVersion|CFBundleIdentifier|CFBundleShortVersionString"
+
+      - name: Package and verify IPA
+        run: |
+          set -euo pipefail
+          rm -rf ipa_stage LiteBrowser.ipa
+          mkdir -p ipa_stage/Payload
+          cp -R build/LiteBrowser.app ipa_stage/Payload/
+          cd ipa_stage
+          zip -r -y ../LiteBrowser.ipa Payload
+          cd ..
+          python3 -c "import zipfile; z = zipfile.ZipFile('LiteBrowser.ipa'); assert z.testzip() is None; print('IPA zip OK, entries:', len(z.namelist()))"
+
+      - name: Upload LiteBrowser IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiteBrowser-iOS10.3-arm64
+          path: LiteBrowser.ipa
