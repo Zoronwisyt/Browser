@@ -145,11 +145,11 @@ jobs:
           COMMON_FLAGS="-isysroot $SDK -fobjc-arc -fno-exceptions -fno-objc-exceptions -fno-threadsafe-statics -Os -Wall -Wextra -framework Foundation -framework CFNetwork -framework UIKit -framework WebKit -framework CoreGraphics -framework QuartzCore"
 
           "$CLANG" -target armv7-apple-ios10.3 -arch armv7 -mno-thumb $COMMON_FLAGS \
-            ObjC/main.m ObjC/Theme.m ObjC/BookmarkStore.m ObjC/BrowserViewController.m \
+            ObjC/main.m ObjC/Theme.m ObjC/BookmarkStore.m ObjC/AdBlocker.m ObjC/BrowserViewController.m \
             -o build/LiteBrowser.armv7
 
           "$CLANG" -target arm64-apple-ios10.3 -arch arm64 $COMMON_FLAGS \
-            ObjC/main.m ObjC/Theme.m ObjC/BookmarkStore.m ObjC/BrowserViewController.m \
+            ObjC/main.m ObjC/Theme.m ObjC/BookmarkStore.m ObjC/AdBlocker.m ObjC/BrowserViewController.m \
             -o build/LiteBrowser.arm64
 
           "$LIPO" -create build/LiteBrowser.armv7 build/LiteBrowser.arm64 -output build/LiteBrowser.app/LiteBrowser

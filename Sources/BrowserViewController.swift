@@ -10,43 +10,13 @@ final class BrowserViewController: UIViewController {
     private static let desktopUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15"
 
-    // shortcut: curated static host list + ES5 script/navigation blocking (iOS 10 lacks WKContentRuleList), upgrade to WKContentRuleListStore when dropping iOS 10
-    private static let blockedAdDomains = [
-        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-        "adservice.google.com", "adnxs.com", "taboola.com", "outbrain.com",
-        "popads.net", "popcash.net", "propellerads.com", "exoclick.com",
-        "adsterra.com", "amazon-adsystem.com", "criteo.com",
-        "scorecardresearch.com", "quantserve.com", "mgid.com",
-        "revcontent.com", "pubmatic.com", "rubiconproject.com",
-        "openx.net", "casalemedia.com", "moatads.com", "adsafeprotected.com",
-        "media.net", "adroll.com", "hotjar.com", "mixpanel.com",
-        "amplitude.com", "zedo.com", "bidswitch.net", "smartadserver.com",
-        "advertising.com", "googletagmanager.com", "google-analytics.com",
-        "connect.facebook.net", "clarity.ms", "fullstory.com",
-        "intercom.io", "onesignal.com", "optimizely.com", "sentry.io",
-        "newrelic.com", "chartbeat.com", "segment.io", "segment.com",
-        "bat.bing.com"
-    ]
-
-    private static let adBlockScriptSource = """
-    (function(){try{
-    var s=document.createElement('style');s.type='text/css';
-    s.appendChild(document.createTextNode('ins.adsbygoogle,[id^="google_ads_"],[class*="ad-banner"],[class*="ad-slot"],iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="adnxs"],.taboola,.outbrain,[data-ad-slot],[data-google-query-id]{display:none!important;}'));
-    (document.head||document.documentElement).appendChild(s);
-    var rx=/(^|\\.)(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|adservice\\.google\\.com|adnxs\\.com|taboola\\.com|outbrain\\.com|popads\\.net|popcash\\.net|propellerads\\.com|exoclick\\.com|adsterra\\.com|amazon-adsystem\\.com|criteo\\.com|scorecardresearch\\.com|quantserve\\.com|mgid\\.com|revcontent\\.com|pubmatic\\.com|rubiconproject\\.com|openx\\.net|casalemedia\\.com|moatads\\.com|adsafeprotected\\.com|media\\.net|adroll\\.com|hotjar\\.com|mixpanel\\.com|amplitude\\.com|zedo\\.com|bidswitch\\.net|smartadserver\\.com|advertising\\.com|googletagmanager\\.com|google-analytics\\.com|connect\\.facebook\\.net|clarity\\.ms|fullstory\\.com|intercom\\.io|onesignal\\.com|optimizely\\.com|sentry\\.io|newrelic\\.com|chartbeat\\.com|segment\\.io|segment\\.com|bat\\.bing\\.com)$/i;
-    function blk(u){try{var a=document.createElement('a');a.href=String(u);return rx.test(a.hostname||'');}catch(e){return false;}}
-    if(window.fetch){var nf=window.fetch;window.fetch=function(i,o){var u=(typeof i==='string')?i:(i&&i.url);if(u&&blk(u)){return Promise.resolve(new Response('',{status:204}));}return nf.apply(this,arguments);};}
-    if(window.XMLHttpRequest){var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this._lbBlk=blk(u);return xo.apply(this,arguments);};var xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){if(this._lbBlk){return;}return xs.apply(this,arguments);};}
-    var wo=window.open;window.open=function(u){if(u&&blk(u)){return null;}return wo?wo.apply(this,arguments):null;};
-    }catch(e){}})();
-    """
-
     private let processPool = WKProcessPool()
     private var javaScriptEnabled = true
     private var adBlockEnabled: Bool = {
         let d = UserDefaults.standard
         return d.object(forKey: adBlockKey) == nil ? true : d.bool(forKey: adBlockKey)
     }()
+    private var blockedAdCount: Int = 0
 
     private var tabs: [BrowserTab] = [BrowserTab()]
     private var activeTabIndex: Int = 0
@@ -262,7 +232,7 @@ final class BrowserViewController: UIViewController {
         let ucc = WKUserContentController()
         if adBlockEnabled {
             ucc.addUserScript(WKUserScript(
-                source: BrowserViewController.adBlockScriptSource,
+                source: AdBlocker.userScriptSource,
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false
             ))
@@ -525,7 +495,9 @@ final class BrowserViewController: UIViewController {
             }
         })
 
-        let adBlockTitle = adBlockEnabled ? "Ad Blocker: ON (Tap to Disable)" : "Ad Blocker: OFF (Tap to Enable)"
+        let adBlockTitle = adBlockEnabled
+            ? "Ad Blocker: ON (\(blockedAdCount) blocked) — Disable"
+            : "Ad Blocker: OFF — Enable"
         sheet.addAction(UIAlertAction(title: adBlockTitle, style: .default) { [weak self] _ in
             guard let self = self else { return }
             self.adBlockEnabled.toggle()
@@ -535,7 +507,7 @@ final class BrowserViewController: UIViewController {
                 ucc.removeAllUserScripts()
                 if self.adBlockEnabled {
                     ucc.addUserScript(WKUserScript(
-                        source: BrowserViewController.adBlockScriptSource,
+                        source: AdBlocker.userScriptSource,
                         injectionTime: .atDocumentStart,
                         forMainFrameOnly: false
                     ))
@@ -589,13 +561,6 @@ final class BrowserViewController: UIViewController {
 
     // MARK: - Helpers
 
-    private func isBlockedAdHost(_ host: String?) -> Bool {
-        guard let host = host?.lowercased(), !host.isEmpty else { return false }
-        return BrowserViewController.blockedAdDomains.contains {
-            host == $0 || host.hasSuffix("." + $0)
-        }
-    }
-
     private func showInlineError(in webView: WKWebView, title: String, message: String, failedURL: String?) {
         let html = StartPageHTML.errorPage(title: title, message: message, failedURL: failedURL)
         webView.loadHTMLString(html, baseURL: nil)
@@ -635,7 +600,8 @@ extension BrowserViewController: WKNavigationDelegate {
 
         let scheme = (url.scheme ?? "").lowercased()
         if scheme == "http" || scheme == "https" || scheme == "about" || scheme == "file" || scheme == "data" {
-            if adBlockEnabled && isBlockedAdHost(url.host) {
+            if adBlockEnabled && AdBlocker.isBlockedURL(url, mainFrameHost: webView.url?.host) {
+                blockedAdCount += 1
                 decisionHandler(.cancel)
                 return
             }
@@ -704,7 +670,8 @@ extension BrowserViewController: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            if adBlockEnabled && isBlockedAdHost(url.host) {
+            if adBlockEnabled && AdBlocker.isBlockedURL(url, mainFrameHost: webView.url?.host) {
+                blockedAdCount += 1
                 return nil
             }
             webView.load(URLRequest(url: url))
