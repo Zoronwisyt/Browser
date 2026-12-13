@@ -5,8 +5,55 @@
 
 static void *const kLiteWebViewKVOContext = (void *)&kLiteWebViewKVOContext;
 static const NSInteger kLiteMaxLiveWebViews = 2;
+static NSString *const kLiteAdBlockKey = @"litebrowser.adblock.v1";
 static NSString *const kLiteDesktopUserAgent =
     @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15";
+
+// shortcut: curated static host list + ES5 script/navigation blocking (iOS 10 lacks WKContentRuleList), upgrade to WKContentRuleListStore when dropping iOS 10
+static BOOL LiteIsBlockedAdHost(NSString *host) {
+    if (host.length == 0) return NO;
+    NSString *lower = host.lowercaseString;
+    static NSArray<NSString *> *blockedDomains = nil;
+    if (!blockedDomains) {
+        blockedDomains = @[
+            @"doubleclick.net", @"googlesyndication.com", @"googleadservices.com",
+            @"adservice.google.com", @"adnxs.com", @"taboola.com", @"outbrain.com",
+            @"popads.net", @"popcash.net", @"propellerads.com", @"exoclick.com",
+            @"adsterra.com", @"amazon-adsystem.com", @"criteo.com",
+            @"scorecardresearch.com", @"quantserve.com", @"mgid.com",
+            @"revcontent.com", @"pubmatic.com", @"rubiconproject.com",
+            @"openx.net", @"casalemedia.com", @"moatads.com", @"adsafeprotected.com",
+            @"media.net", @"adroll.com", @"hotjar.com", @"mixpanel.com",
+            @"amplitude.com", @"zedo.com", @"bidswitch.net", @"smartadserver.com",
+            @"advertising.com"
+        ];
+    }
+    for (NSString *domain in blockedDomains) {
+        if ([lower isEqualToString:domain] ||
+            [lower hasSuffix:[@"." stringByAppendingString:domain]]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static NSString *LiteAdBlockUserScriptSource(void) {
+    return @"(function(){try{"
+        "var s=document.createElement('style');"
+        "s.type='text/css';"
+        "s.appendChild(document.createTextNode("
+        "'ins.adsbygoogle,[id^=\"google_ads_\"],[class*=\"ad-banner\"],[class*=\"ad-slot\"],"
+        "iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"],iframe[src*=\"adnxs\"],"
+        ".taboola,.outbrain,[data-ad-slot],[data-google-query-id]{display:none!important;}'"
+        "));"
+        "(document.head||document.documentElement).appendChild(s);"
+        "var rx=/(^|\\.)(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|adservice\\.google\\.com|adnxs\\.com|taboola\\.com|outbrain\\.com|popads\\.net|popcash\\.net|propellerads\\.com|exoclick\\.com|adsterra\\.com|amazon-adsystem\\.com|criteo\\.com|scorecardresearch\\.com|quantserve\\.com|mgid\\.com|revcontent\\.com|pubmatic\\.com|rubiconproject\\.com|openx\\.net|casalemedia\\.com|moatads\\.com|adsafeprotected\\.com|media\\.net|adroll\\.com|hotjar\\.com|mixpanel\\.com|amplitude\\.com|zedo\\.com|bidswitch\\.net|smartadserver\\.com|advertising\\.com)$/i;"
+        "function blk(u){try{var a=document.createElement('a');a.href=String(u);return rx.test(a.hostname||'');}catch(e){return false;}}"
+        "if(window.fetch){var nf=window.fetch;window.fetch=function(i,o){var u=(typeof i==='string')?i:(i&&i.url);if(u&&blk(u)){return Promise.resolve(new Response('',{status:204}));}return nf.apply(this,arguments);};}"
+        "if(window.XMLHttpRequest){var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this._lbBlk=blk(u);return xo.apply(this,arguments);};var xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){if(this._lbBlk){return;}return xs.apply(this,arguments);};}"
+        "var wo=window.open;window.open=function(u){if(u&&blk(u)){return null;}return wo?wo.apply(this,arguments):null;};"
+        "}catch(e){}})();";
+}
 
 static NSString *LiteEscapeHTML(NSString *text) {
     if (!text) return @"";
@@ -273,6 +320,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
 
 @property (nonatomic, strong) WKProcessPool *processPool;
 @property (nonatomic, assign) BOOL javaScriptEnabled;
+@property (nonatomic, assign) BOOL adBlockEnabled;
 
 @property (nonatomic, strong) NSMutableArray<LiteBrowserTab *> *tabs;
 @property (nonatomic, assign) NSUInteger activeTabIndex;
@@ -313,6 +361,8 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
 
     _processPool = [[WKProcessPool alloc] init];
     _javaScriptEnabled = YES;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    _adBlockEnabled = ([defaults objectForKey:kLiteAdBlockKey] == nil) ? YES : [defaults boolForKey:kLiteAdBlockKey];
     _tabs = [NSMutableArray arrayWithObject:[[LiteBrowserTab alloc] init]];
     _activeTabIndex = 0;
     _crashTimestamps = [NSMutableArray array];
@@ -487,6 +537,15 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     prefs.javaScriptEnabled = self.javaScriptEnabled;
     prefs.javaScriptCanOpenWindowsAutomatically = NO;
     config.preferences = prefs;
+
+    WKUserContentController *ucc = [[WKUserContentController alloc] init];
+    if (self.adBlockEnabled) {
+        WKUserScript *script = [[WKUserScript alloc] initWithSource:LiteAdBlockUserScriptSource()
+                                                      injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                   forMainFrameOnly:NO];
+        [ucc addUserScript:script];
+    }
+    config.userContentController = ucc;
 
     WKWebView *wv = [[WKWebView alloc] initWithFrame:self.webContainer.bounds configuration:config];
     wv.navigationDelegate = self;
@@ -754,6 +813,27 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
         }
     }]];
 
+    NSString *adBlockTitle = self.adBlockEnabled ? @"Ad Blocker: ON (Tap to Disable)" : @"Ad Blocker: OFF (Tap to Enable)";
+    [sheet addAction:[UIAlertAction actionWithTitle:adBlockTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.adBlockEnabled = !strongSelf.adBlockEnabled;
+        [[NSUserDefaults standardUserDefaults] setBool:strongSelf.adBlockEnabled forKey:kLiteAdBlockKey];
+        for (LiteBrowserTab *tab in strongSelf.tabs) {
+            WKUserContentController *ucc = tab.webView.configuration.userContentController;
+            [ucc removeAllUserScripts];
+            if (strongSelf.adBlockEnabled) {
+                WKUserScript *script = [[WKUserScript alloc] initWithSource:LiteAdBlockUserScriptSource()
+                                                              injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                           forMainFrameOnly:NO];
+                [ucc addUserScript:script];
+            }
+        }
+        if ([strongSelf activeTab].urlString.length > 0) {
+            [[strongSelf activeTab].webView reload];
+        }
+    }]];
+
     NSString *jsTitle = self.javaScriptEnabled ? @"Disable JavaScript" : @"Enable JavaScript";
     [sheet addAction:[UIAlertAction actionWithTitle:jsTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -830,6 +910,10 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"] ||
         [scheme isEqualToString:@"about"] || [scheme isEqualToString:@"file"] ||
         [scheme isEqualToString:@"data"]) {
+        if (self.adBlockEnabled && LiteIsBlockedAdHost(url.host)) {
+            decisionHandler(WKNavigationActionPolicyCancel);
+            return;
+        }
         decisionHandler(WKNavigationActionPolicyAllow);
         return;
     }
@@ -881,6 +965,9 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
                forNavigationAction:(WKNavigationAction *)navigationAction
                     windowFeatures:(WKWindowFeatures *)windowFeatures {
     if (navigationAction.targetFrame == nil && navigationAction.request.URL) {
+        if (self.adBlockEnabled && LiteIsBlockedAdHost(navigationAction.request.URL.host)) {
+            return nil;
+        }
         [webView loadRequest:[NSURLRequest requestWithURL:navigationAction.request.URL]];
     }
     return nil;
