@@ -4,7 +4,8 @@ import WebKit
 final class BrowserViewController: UIViewController {
 
     private static var kvoContext = 0
-    private static let maxLiveWebViews = 2
+    // shortcut: single-tab live WebView + static tracker list for 1 GB iPad 4, reload-on-switch traded for crash-free RAM
+    private static let maxLiveWebViews = 1
     private static let adBlockKey = "litebrowser.adblock.v1"
     private static let desktopUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15"
@@ -20,7 +21,11 @@ final class BrowserViewController: UIViewController {
         "openx.net", "casalemedia.com", "moatads.com", "adsafeprotected.com",
         "media.net", "adroll.com", "hotjar.com", "mixpanel.com",
         "amplitude.com", "zedo.com", "bidswitch.net", "smartadserver.com",
-        "advertising.com"
+        "advertising.com", "googletagmanager.com", "google-analytics.com",
+        "connect.facebook.net", "clarity.ms", "fullstory.com",
+        "intercom.io", "onesignal.com", "optimizely.com", "sentry.io",
+        "newrelic.com", "chartbeat.com", "segment.io", "segment.com",
+        "bat.bing.com"
     ]
 
     private static let adBlockScriptSource = """
@@ -28,7 +33,7 @@ final class BrowserViewController: UIViewController {
     var s=document.createElement('style');s.type='text/css';
     s.appendChild(document.createTextNode('ins.adsbygoogle,[id^="google_ads_"],[class*="ad-banner"],[class*="ad-slot"],iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="adnxs"],.taboola,.outbrain,[data-ad-slot],[data-google-query-id]{display:none!important;}'));
     (document.head||document.documentElement).appendChild(s);
-    var rx=/(^|\\.)(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|adservice\\.google\\.com|adnxs\\.com|taboola\\.com|outbrain\\.com|popads\\.net|popcash\\.net|propellerads\\.com|exoclick\\.com|adsterra\\.com|amazon-adsystem\\.com|criteo\\.com|scorecardresearch\\.com|quantserve\\.com|mgid\\.com|revcontent\\.com|pubmatic\\.com|rubiconproject\\.com|openx\\.net|casalemedia\\.com|moatads\\.com|adsafeprotected\\.com|media\\.net|adroll\\.com|hotjar\\.com|mixpanel\\.com|amplitude\\.com|zedo\\.com|bidswitch\\.net|smartadserver\\.com|advertising\\.com)$/i;
+    var rx=/(^|\\.)(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|adservice\\.google\\.com|adnxs\\.com|taboola\\.com|outbrain\\.com|popads\\.net|popcash\\.net|propellerads\\.com|exoclick\\.com|adsterra\\.com|amazon-adsystem\\.com|criteo\\.com|scorecardresearch\\.com|quantserve\\.com|mgid\\.com|revcontent\\.com|pubmatic\\.com|rubiconproject\\.com|openx\\.net|casalemedia\\.com|moatads\\.com|adsafeprotected\\.com|media\\.net|adroll\\.com|hotjar\\.com|mixpanel\\.com|amplitude\\.com|zedo\\.com|bidswitch\\.net|smartadserver\\.com|advertising\\.com|googletagmanager\\.com|google-analytics\\.com|connect\\.facebook\\.net|clarity\\.ms|fullstory\\.com|intercom\\.io|onesignal\\.com|optimizely\\.com|sentry\\.io|newrelic\\.com|chartbeat\\.com|segment\\.io|segment\\.com|bat\\.bing\\.com)$/i;
     function blk(u){try{var a=document.createElement('a');a.href=String(u);return rx.test(a.hostname||'');}catch(e){return false;}}
     if(window.fetch){var nf=window.fetch;window.fetch=function(i,o){var u=(typeof i==='string')?i:(i&&i.url);if(u&&blk(u)){return Promise.resolve(new Response('',{status:204}));}return nf.apply(this,arguments);};}
     if(window.XMLHttpRequest){var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this._lbBlk=blk(u);return xo.apply(this,arguments);};var xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){if(this._lbBlk){return;}return xs.apply(this,arguments);};}
@@ -245,6 +250,8 @@ final class BrowserViewController: UIViewController {
         let config = WKWebViewConfiguration()
         config.processPool = processPool
         config.allowsInlineMediaPlayback = true
+        config.allowsAirPlayForMediaPlayback = false
+        config.allowsPictureInPictureMediaPlayback = false
         config.mediaTypesRequiringUserActionForPlayback = .all
 
         let prefs = WKPreferences()
@@ -266,6 +273,7 @@ final class BrowserViewController: UIViewController {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        webView.isOpaque = true
         webView.backgroundColor = Theme.background
         if #available(iOS 11.0, *) {
             webView.scrollView.contentInsetAdjustmentBehavior = .automatic
@@ -375,7 +383,9 @@ final class BrowserViewController: UIViewController {
         switch keyPath {
         case #keyPath(WKWebView.estimatedProgress):
             let progress = Float(wv.estimatedProgress)
-            progressView.progress = progress
+            if abs(progress - progressView.progress) >= 0.02 || progress >= 1.0 {
+                progressView.progress = progress
+            }
             progressView.isHidden = !wv.isLoading || progress >= 1.0
 
         case #keyPath(WKWebView.canGoBack), #keyPath(WKWebView.canGoForward):

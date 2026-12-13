@@ -9,8 +9,8 @@
 @implementation LiteAppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    NSURLCache *cache = [[NSURLCache alloc] initWithMemoryCapacity:(4 * 1024 * 1024)
-                                                      diskCapacity:(20 * 1024 * 1024)
+    NSURLCache *cache = [[NSURLCache alloc] initWithMemoryCapacity:(2 * 1024 * 1024)
+                                                      diskCapacity:(12 * 1024 * 1024)
                                                           diskPath:@"LiteBrowserURLCache"];
     [NSURLCache setSharedURLCache:cache];
 
@@ -19,6 +19,10 @@
     self.window.rootViewController = [[LiteBrowserViewController alloc] init];
     [self.window makeKeyAndVisible];
     return YES;
+}
+
+- (void)applicationDidEnterBackground:(UIApplication *)application {
+    [[NSURLCache sharedURLCache] removeAllCachedResponses];
 }
 
 - (void)applicationDidReceiveMemoryWarning:(UIApplication *)application {

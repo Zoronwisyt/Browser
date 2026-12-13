@@ -4,7 +4,8 @@
 #import <WebKit/WebKit.h>
 
 static void *const kLiteWebViewKVOContext = (void *)&kLiteWebViewKVOContext;
-static const NSInteger kLiteMaxLiveWebViews = 2;
+// shortcut: single-tab live WebView + static tracker list for 1 GB iPad 4, reload-on-switch traded for crash-free RAM
+static const NSInteger kLiteMaxLiveWebViews = 1;
 static NSString *const kLiteAdBlockKey = @"litebrowser.adblock.v1";
 static NSString *const kLiteDesktopUserAgent =
     @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15";
@@ -25,7 +26,11 @@ static BOOL LiteIsBlockedAdHost(NSString *host) {
             @"openx.net", @"casalemedia.com", @"moatads.com", @"adsafeprotected.com",
             @"media.net", @"adroll.com", @"hotjar.com", @"mixpanel.com",
             @"amplitude.com", @"zedo.com", @"bidswitch.net", @"smartadserver.com",
-            @"advertising.com"
+            @"advertising.com", @"googletagmanager.com", @"google-analytics.com",
+            @"connect.facebook.net", @"clarity.ms", @"fullstory.com",
+            @"intercom.io", @"onesignal.com", @"optimizely.com", @"sentry.io",
+            @"newrelic.com", @"chartbeat.com", @"segment.io", @"segment.com",
+            @"bat.bing.com"
         ];
     }
     for (NSString *domain in blockedDomains) {
@@ -47,7 +52,7 @@ static NSString *LiteAdBlockUserScriptSource(void) {
         ".taboola,.outbrain,[data-ad-slot],[data-google-query-id]{display:none!important;}'"
         "));"
         "(document.head||document.documentElement).appendChild(s);"
-        "var rx=/(^|\\.)(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|adservice\\.google\\.com|adnxs\\.com|taboola\\.com|outbrain\\.com|popads\\.net|popcash\\.net|propellerads\\.com|exoclick\\.com|adsterra\\.com|amazon-adsystem\\.com|criteo\\.com|scorecardresearch\\.com|quantserve\\.com|mgid\\.com|revcontent\\.com|pubmatic\\.com|rubiconproject\\.com|openx\\.net|casalemedia\\.com|moatads\\.com|adsafeprotected\\.com|media\\.net|adroll\\.com|hotjar\\.com|mixpanel\\.com|amplitude\\.com|zedo\\.com|bidswitch\\.net|smartadserver\\.com|advertising\\.com)$/i;"
+        "var rx=/(^|\\.)(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|adservice\\.google\\.com|adnxs\\.com|taboola\\.com|outbrain\\.com|popads\\.net|popcash\\.net|propellerads\\.com|exoclick\\.com|adsterra\\.com|amazon-adsystem\\.com|criteo\\.com|scorecardresearch\\.com|quantserve\\.com|mgid\\.com|revcontent\\.com|pubmatic\\.com|rubiconproject\\.com|openx\\.net|casalemedia\\.com|moatads\\.com|adsafeprotected\\.com|media\\.net|adroll\\.com|hotjar\\.com|mixpanel\\.com|amplitude\\.com|zedo\\.com|bidswitch\\.net|smartadserver\\.com|advertising\\.com|googletagmanager\\.com|google-analytics\\.com|connect\\.facebook\\.net|clarity\\.ms|fullstory\\.com|intercom\\.io|onesignal\\.com|optimizely\\.com|sentry\\.io|newrelic\\.com|chartbeat\\.com|segment\\.io|segment\\.com|bat\\.bing\\.com)$/i;"
         "function blk(u){try{var a=document.createElement('a');a.href=String(u);return rx.test(a.hostname||'');}catch(e){return false;}}"
         "if(window.fetch){var nf=window.fetch;window.fetch=function(i,o){var u=(typeof i==='string')?i:(i&&i.url);if(u&&blk(u)){return Promise.resolve(new Response('',{status:204}));}return nf.apply(this,arguments);};}"
         "if(window.XMLHttpRequest){var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this._lbBlk=blk(u);return xo.apply(this,arguments);};var xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){if(this._lbBlk){return;}return xs.apply(this,arguments);};}"
@@ -531,6 +536,8 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
     config.processPool = self.processPool;
     config.allowsInlineMediaPlayback = YES;
+    config.allowsAirPlayForMediaPlayback = NO;
+    config.allowsPictureInPictureMediaPlayback = NO;
     config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
 
     WKPreferences *prefs = [[WKPreferences alloc] init];
@@ -551,6 +558,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     wv.navigationDelegate = self;
     wv.UIDelegate = self;
     wv.allowsBackForwardNavigationGestures = YES;
+    wv.opaque = YES;
     wv.backgroundColor = [LiteTheme backgroundColor];
     if (desktopMode) {
         wv.customUserAgent = kLiteDesktopUserAgent;
@@ -672,7 +680,9 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
 
     if ([keyPath isEqualToString:@"estimatedProgress"]) {
         float progress = (float)wv.estimatedProgress;
-        self.progressView.progress = progress;
+        if (fabsf(progress - self.progressView.progress) >= 0.02f || progress >= 1.0f) {
+            self.progressView.progress = progress;
+        }
         self.progressView.hidden = (!wv.loading || progress >= 1.0f);
     } else if ([keyPath isEqualToString:@"canGoBack"] || [keyPath isEqualToString:@"canGoForward"]) {
         [self updateToolbarState];

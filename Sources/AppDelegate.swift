@@ -9,10 +9,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        // Cap URLCache to 4 MB memory / 20 MB disk for low-RAM iOS 10 devices
+        // Cap URLCache to 2 MB memory / 12 MB disk for 1 GB RAM iOS 10 devices
         let cache = URLCache(
-            memoryCapacity: 4 * 1024 * 1024,
-            diskCapacity: 20 * 1024 * 1024,
+            memoryCapacity: 2 * 1024 * 1024,
+            diskCapacity: 12 * 1024 * 1024,
             diskPath: "LiteBrowserURLCache"
         )
         URLCache.shared = cache
@@ -23,6 +23,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window.makeKeyAndVisible()
         self.window = window
         return true
+    }
+
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        URLCache.shared.removeAllCachedResponses()
     }
 
     func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
