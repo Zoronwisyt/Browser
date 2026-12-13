@@ -11,10 +11,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install xcodegen and ldid
+      - name: Install xcodegen
         run: |
           brew install xcodegen
-          command -v ldid >/dev/null 2>&1 || brew install ldid
 
       - name: Generate Xcode project
         run: |
@@ -61,19 +60,17 @@ jobs:
             fi
           fi
 
-      - name: Ad-hoc sign binary and frameworks
+      - name: Ad-hoc sign bundle and frameworks
         run: |
           set -euo pipefail
           APP_DIR="build/LiteBrowser.app"
           if [ -d "$APP_DIR/Frameworks" ]; then
             for dylib in "$APP_DIR"/Frameworks/*.dylib; do
               [ -e "$dylib" ] || continue
-              codesign --remove-signature "$dylib" 2>/dev/null || true
-              ldid -S "$dylib"
+              codesign -f -s - --digest-algorithm=sha1,sha256 "$dylib"
             done
           fi
-          codesign --remove-signature "$APP_DIR/LiteBrowser" 2>/dev/null || true
-          ldid -S "$APP_DIR/LiteBrowser"
+          codesign -f -s - --digest-algorithm=sha1,sha256 "$APP_DIR"
 
       - name: Verify Mach-O and Info.plist
         run: |
@@ -85,6 +82,8 @@ jobs:
           if [ -d "build/LiteBrowser.app/Frameworks" ]; then
             ls -la "build/LiteBrowser.app/Frameworks/"
           fi
+          ls -la "build/LiteBrowser.app/_CodeSignature/"
+          codesign -dvv "build/LiteBrowser.app" 2>&1
           plutil -p "build/LiteBrowser.app/Info.plist" | grep -E "MinimumOSVersion|CFBundleIdentifier|CFBundleShortVersionString"
 
       - name: Package and verify IPA
