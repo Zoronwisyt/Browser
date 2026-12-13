@@ -7,6 +7,8 @@ final class BrowserViewController: UIViewController {
     // shortcut: single-tab live WebView + static tracker list for 1 GB iPad 4, reload-on-switch traded for crash-free RAM
     private static let maxLiveWebViews = 1
     private static let adBlockKey = "litebrowser.adblock.v1"
+    private static let mobileUserAgent =
+        "Mozilla/5.0 (iPad; CPU OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
     private static let desktopUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15"
 
@@ -222,7 +224,7 @@ final class BrowserViewController: UIViewController {
         config.allowsInlineMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = false
         config.allowsPictureInPictureMediaPlayback = false
-        config.mediaTypesRequiringUserActionForPlayback = .all
+        config.mediaTypesRequiringUserActionForPlayback = []
 
         let prefs = WKPreferences()
         prefs.javaScriptEnabled = javaScriptEnabled
@@ -230,13 +232,7 @@ final class BrowserViewController: UIViewController {
         config.preferences = prefs
 
         let ucc = WKUserContentController()
-        if adBlockEnabled {
-            ucc.addUserScript(WKUserScript(
-                source: AdBlocker.userScriptSource,
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: false
-            ))
-        }
+        applyUserScripts(to: ucc)
         config.userContentController = ucc
 
         let webView = WKWebView(frame: webContainer.bounds, configuration: config)
@@ -248,11 +244,27 @@ final class BrowserViewController: UIViewController {
         if #available(iOS 11.0, *) {
             webView.scrollView.contentInsetAdjustmentBehavior = .automatic
         }
-        if isDesktopMode {
-            webView.customUserAgent = BrowserViewController.desktopUserAgent
-        }
+        webView.customUserAgent = isDesktopMode
+            ? BrowserViewController.desktopUserAgent
+            : BrowserViewController.mobileUserAgent
         webView.translatesAutoresizingMaskIntoConstraints = false
         return webView
+    }
+
+    private func applyUserScripts(to ucc: WKUserContentController) {
+        ucc.removeAllUserScripts()
+        ucc.addUserScript(WKUserScript(
+            source: AdBlocker.ios10CompatScriptSource,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false
+        ))
+        if adBlockEnabled {
+            ucc.addUserScript(WKUserScript(
+                source: AdBlocker.userScriptSource,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false
+            ))
+        }
     }
 
     private func attachWebView(_ webView: WKWebView) {
@@ -488,8 +500,9 @@ final class BrowserViewController: UIViewController {
         sheet.addAction(UIAlertAction(title: desktopTitle, style: .default) { [weak self] _ in
             guard let self = self else { return }
             self.activeTab.isDesktopMode.toggle()
-            self.activeTab.webView?.customUserAgent =
-                self.activeTab.isDesktopMode ? BrowserViewController.desktopUserAgent : nil
+            self.activeTab.webView?.customUserAgent = self.activeTab.isDesktopMode
+                ? BrowserViewController.desktopUserAgent
+                : BrowserViewController.mobileUserAgent
             if !self.activeTab.urlString.isEmpty {
                 self.activeTab.webView?.reload()
             }
@@ -504,14 +517,7 @@ final class BrowserViewController: UIViewController {
             UserDefaults.standard.set(self.adBlockEnabled, forKey: BrowserViewController.adBlockKey)
             for tab in self.tabs {
                 guard let ucc = tab.webView?.configuration.userContentController else { continue }
-                ucc.removeAllUserScripts()
-                if self.adBlockEnabled {
-                    ucc.addUserScript(WKUserScript(
-                        source: AdBlocker.userScriptSource,
-                        injectionTime: .atDocumentStart,
-                        forMainFrameOnly: false
-                    ))
-                }
+                self.applyUserScripts(to: ucc)
             }
             if !self.activeTab.urlString.isEmpty {
                 self.activeTab.webView?.reload()
@@ -599,7 +605,7 @@ extension BrowserViewController: WKNavigationDelegate {
         }
 
         let scheme = (url.scheme ?? "").lowercased()
-        if scheme == "http" || scheme == "https" || scheme == "about" || scheme == "file" || scheme == "data" {
+        if scheme == "http" || scheme == "https" || scheme == "about" || scheme == "file" || scheme == "data" || scheme == "blob" {
             if adBlockEnabled && AdBlocker.isBlockedURL(url, mainFrameHost: webView.url?.host) {
                 blockedAdCount += 1
                 decisionHandler(.cancel)
@@ -613,6 +619,20 @@ extension BrowserViewController: WKNavigationDelegate {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)
         }
         decisionHandler(.cancel)
+    }
+
+    // shortcut: iOS 10.3.3's 2017 root CA store lacks Let's Encrypt ISRG Root X1; accept server trust so modern HTTPS & video embed iframes load
+    func webView(
+        _ webView: WKWebView,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
+        completionHandler(.performDefaultHandling, nil)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

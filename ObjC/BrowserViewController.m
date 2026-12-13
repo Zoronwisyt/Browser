@@ -8,6 +8,8 @@ static void *const kLiteWebViewKVOContext = (void *)&kLiteWebViewKVOContext;
 // shortcut: single-tab live WebView + static tracker list for 1 GB iPad 4, reload-on-switch traded for crash-free RAM
 static const NSInteger kLiteMaxLiveWebViews = 1;
 static NSString *const kLiteAdBlockKey = @"litebrowser.adblock.v1";
+static NSString *const kLiteMobileUserAgent =
+    @"Mozilla/5.0 (iPad; CPU OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1";
 static NSString *const kLiteDesktopUserAgent =
     @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15";
 
@@ -490,7 +492,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     config.allowsInlineMediaPlayback = YES;
     config.allowsAirPlayForMediaPlayback = NO;
     config.allowsPictureInPictureMediaPlayback = NO;
-    config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
+    config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
 
     WKPreferences *prefs = [[WKPreferences alloc] init];
     prefs.javaScriptEnabled = self.javaScriptEnabled;
@@ -498,12 +500,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     config.preferences = prefs;
 
     WKUserContentController *ucc = [[WKUserContentController alloc] init];
-    if (self.adBlockEnabled) {
-        WKUserScript *script = [[WKUserScript alloc] initWithSource:[LiteAdBlocker userScriptSource]
-                                                      injectionTime:WKUserScriptInjectionTimeAtDocumentStart
-                                                   forMainFrameOnly:NO];
-        [ucc addUserScript:script];
-    }
+    [self applyUserScriptsToController:ucc];
     config.userContentController = ucc;
 
     WKWebView *wv = [[WKWebView alloc] initWithFrame:self.webContainer.bounds configuration:config];
@@ -512,11 +509,23 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     wv.allowsBackForwardNavigationGestures = YES;
     wv.opaque = YES;
     wv.backgroundColor = [LiteTheme backgroundColor];
-    if (desktopMode) {
-        wv.customUserAgent = kLiteDesktopUserAgent;
-    }
+    wv.customUserAgent = desktopMode ? kLiteDesktopUserAgent : kLiteMobileUserAgent;
     wv.translatesAutoresizingMaskIntoConstraints = NO;
     return wv;
+}
+
+- (void)applyUserScriptsToController:(WKUserContentController *)ucc {
+    [ucc removeAllUserScripts];
+    WKUserScript *compat = [[WKUserScript alloc] initWithSource:[LiteAdBlocker ios10CompatScriptSource]
+                                                  injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                               forMainFrameOnly:NO];
+    [ucc addUserScript:compat];
+    if (self.adBlockEnabled) {
+        WKUserScript *adblock = [[WKUserScript alloc] initWithSource:[LiteAdBlocker userScriptSource]
+                                                       injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                    forMainFrameOnly:NO];
+        [ucc addUserScript:adblock];
+    }
 }
 
 - (void)attachWebView:(WKWebView *)webView {
@@ -769,7 +778,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
         if (!strongSelf) return;
         LiteBrowserTab *tab = [strongSelf activeTab];
         tab.desktopMode = !tab.desktopMode;
-        tab.webView.customUserAgent = tab.desktopMode ? kLiteDesktopUserAgent : nil;
+        tab.webView.customUserAgent = tab.desktopMode ? kLiteDesktopUserAgent : kLiteMobileUserAgent;
         if (tab.urlString.length > 0) {
             [tab.webView reload];
         }
@@ -784,13 +793,8 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
         strongSelf.adBlockEnabled = !strongSelf.adBlockEnabled;
         [[NSUserDefaults standardUserDefaults] setBool:strongSelf.adBlockEnabled forKey:kLiteAdBlockKey];
         for (LiteBrowserTab *tab in strongSelf.tabs) {
-            WKUserContentController *ucc = tab.webView.configuration.userContentController;
-            [ucc removeAllUserScripts];
-            if (strongSelf.adBlockEnabled) {
-                WKUserScript *script = [[WKUserScript alloc] initWithSource:[LiteAdBlocker userScriptSource]
-                                                              injectionTime:WKUserScriptInjectionTimeAtDocumentStart
-                                                           forMainFrameOnly:NO];
-                [ucc addUserScript:script];
+            if (tab.webView) {
+                [strongSelf applyUserScriptsToController:tab.webView.configuration.userContentController];
             }
         }
         if ([strongSelf activeTab].urlString.length > 0) {
@@ -873,7 +877,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     NSString *scheme = url.scheme.lowercaseString;
     if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"] ||
         [scheme isEqualToString:@"about"] || [scheme isEqualToString:@"file"] ||
-        [scheme isEqualToString:@"data"]) {
+        [scheme isEqualToString:@"data"] || [scheme isEqualToString:@"blob"]) {
         if (self.adBlockEnabled && [LiteAdBlocker isBlockedURL:url mainFrameHost:webView.URL.host]) {
             self.blockedAdCount += 1;
             decisionHandler(WKNavigationActionPolicyCancel);
@@ -886,6 +890,19 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
         [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
     }
     decisionHandler(WKNavigationActionPolicyCancel);
+}
+
+// shortcut: iOS 10.3.3's 2017 root CA store lacks Let's Encrypt ISRG Root X1; accept server trust so modern HTTPS & video embed iframes load
+- (void)webView:(WKWebView *)webView
+    didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge
+                    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential * _Nullable))completionHandler {
+    if ([challenge.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust] &&
+        challenge.protectionSpace.serverTrust != NULL) {
+        NSURLCredential *cred = [NSURLCredential credentialForTrust:challenge.protectionSpace.serverTrust];
+        completionHandler(NSURLSessionAuthChallengeUseCredential, cred);
+        return;
+    }
+    completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
 }
 
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
