@@ -17,7 +17,7 @@ Lightweight, dependency-free Swift `WKWebView` browser targeting **iOS 10.3.3+**
 - `WKUIDelegate` / `WKNavigationDelegate` always invoke every completion handler once, handle `target="_blank"` in-place, and guard `webViewWebContentProcessDidTerminate` against reload loops
 - iPad-safe `popoverPresentationController` configuration on action sheets and share sheets
 
-## Build & Architecture Note
-- GitHub Actions CI builds an unsigned `arm64` `.ipa` (`IPHONEOS_DEPLOYMENT_TARGET=10.3`) for 64-bit iOS 10.3.3 devices (iPhone 5s, 6, 6s, 7, SE 1st gen, iPad Air/Mini 2+).
-- 32-bit `armv7`/`armv7s` devices (iPhone 5/5c, iPad 4th gen) require legacy Xcode 9 / macOS High Sierra and are not supported by modern Xcode CI runners.
-- Sideload `LiteBrowser.ipa` from GitHub Actions artifacts using AltStore, SideStore, or Sideloadly.
+## Build & Artifacts
+- **`LiteBrowser-iOS10.3-Universal-32bit-64bit`** (`ObjC/`): Universal `armv7` + `arm64` IPA built against `iPhoneOS10.3.sdk` on Linux CI. Supports **32-bit iPads/iPhones** (iPad 4th gen, iPhone 5, iPhone 5c) **and** 64-bit devices on iOS 10.3.3+ with zero embedded Swift dylibs (<100 KB).
+- **`LiteBrowser-iOS10.3-arm64`** (`Sources/`): Swift `arm64`-only IPA built with Xcode 16.4 (`IPHONEOS_DEPLOYMENT_TARGET=10.3`) for 64-bit devices (iPhone 5s+, iPad Air+). Modern Xcode dropped 32-bit `armv7` Swift support.
+- Sideload via Filza (with AppSync Unified), AltStore, SideStore, or Sideloadly.

@@ -102,3 +102,77 @@ jobs:
         with:
           name: LiteBrowser-iOS10.3-arm64
           path: LiteBrowser.ipa
+
+  build-universal-32-64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget xz-utils lzma zip python3 ldid
+
+      - name: Download iOS clang toolchain and iPhoneOS 10.3 SDK
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ios-tools
+          cd /tmp/ios-tools
+          wget -q https://github.com/sbingner/llvm-project/releases/download/v10.0.0-2/linux-ios-arm64e-clang-toolchain.tar.lzma
+          tar --lzma -xf linux-ios-arm64e-clang-toolchain.tar.lzma
+          wget -q https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS10.3.sdk.tar.xz
+          tar -xf iPhoneOS10.3.sdk.tar.xz
+          ls -la /tmp/ios-tools
+
+      - name: Compile Universal armv7 + arm64 IPA (iOS 10.3.3)
+        run: |
+          set -euo pipefail
+          TC_BIN=$(dirname "$(find /tmp/ios-tools -name 'arm64-apple-darwin14-clang' -o -name 'clang' | head -n1)")
+          SDK=$(find /tmp/ios-tools -maxdepth 2 -type d -name 'iPhoneOS10.3.sdk' | head -n1)
+          CLANG="$TC_BIN/clang"
+          LIPO="$TC_BIN/lipo"
+          if [ ! -x "$LIPO" ]; then
+            LIPO=$(find /tmp/ios-tools -type f -name '*lipo' | head -n1)
+          fi
+          echo "Using CLANG=$CLANG"
+          echo "Using LIPO=$LIPO"
+          echo "Using SDK=$SDK"
+
+          mkdir -p build/LiteBrowser.app
+          COMMON_FLAGS="-isysroot $SDK -fobjc-arc -O2 -Wall -Wextra -framework Foundation -framework UIKit -framework WebKit -framework CoreGraphics -framework QuartzCore"
+
+          "$CLANG" -target armv7-apple-ios10.3 -arch armv7 $COMMON_FLAGS \
+            ObjC/main.m ObjC/Theme.m ObjC/BookmarkStore.m ObjC/BrowserViewController.m \
+            -o build/LiteBrowser.armv7
+
+          "$CLANG" -target arm64-apple-ios10.3 -arch arm64 $COMMON_FLAGS \
+            ObjC/main.m ObjC/Theme.m ObjC/BookmarkStore.m ObjC/BrowserViewController.m \
+            -o build/LiteBrowser.arm64
+
+          "$LIPO" -create build/LiteBrowser.armv7 build/LiteBrowser.arm64 -output build/LiteBrowser.app/LiteBrowser
+          chmod 755 build/LiteBrowser.app/LiteBrowser
+          cp ObjC/Info.plist build/LiteBrowser.app/Info.plist
+          printf 'APPL????' > build/LiteBrowser.app/PkgInfo
+
+          ldid -S build/LiteBrowser.app/LiteBrowser
+
+          file build/LiteBrowser.app/LiteBrowser
+          ls -lh build/LiteBrowser.app/LiteBrowser
+
+      - name: Package and verify Universal IPA
+        run: |
+          set -euo pipefail
+          rm -rf ipa_stage LiteBrowser-Universal.ipa
+          mkdir -p ipa_stage/Payload
+          cp -R build/LiteBrowser.app ipa_stage/Payload/
+          cd ipa_stage
+          zip -r -y ../LiteBrowser-Universal.ipa Payload
+          cd ..
+          python3 -c "import zipfile; z = zipfile.ZipFile('LiteBrowser-Universal.ipa'); assert z.testzip() is None; print('Universal IPA zip OK, entries:', len(z.namelist()))"
+          ls -lh LiteBrowser-Universal.ipa
+
+      - name: Upload Universal 32-bit + 64-bit IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiteBrowser-iOS10.3-Universal-32bit-64bit
+          path: LiteBrowser-Universal.ipa
