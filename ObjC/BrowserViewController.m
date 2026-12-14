@@ -428,11 +428,25 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     barStack.translatesAutoresizingMaskIntoConstraints = NO;
     [self.bottomBar addSubview:barStack];
 
+    NSLayoutYAxisAnchor *topAnchorRef = nil;
+    NSLayoutYAxisAnchor *bottomAnchorRef = nil;
+    if ([self.view respondsToSelector:NSSelectorFromString(@"safeAreaLayoutGuide")]) {
+        UILayoutGuide *safeGuide = [self.view valueForKey:@"safeAreaLayoutGuide"];
+        if (safeGuide) {
+            topAnchorRef = safeGuide.topAnchor;
+            bottomAnchorRef = safeGuide.bottomAnchor;
+        }
+    }
+    if (!topAnchorRef) {
+        topAnchorRef = self.topLayoutGuide.bottomAnchor;
+        bottomAnchorRef = self.bottomLayoutGuide.topAnchor;
+    }
+
     [NSLayoutConstraint activateConstraints:@[
         [self.topBar.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.topBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.topBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.topBar.bottomAnchor constraintEqualToAnchor:self.topLayoutGuide.bottomAnchor constant:52],
+        [self.topBar.bottomAnchor constraintEqualToAnchor:topAnchorRef constant:52],
 
         [self.addressField.leadingAnchor constraintEqualToAnchor:self.topBar.leadingAnchor constant:12],
         [self.addressField.trailingAnchor constraintEqualToAnchor:self.topBar.trailingAnchor constant:-12],
@@ -452,7 +466,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
         [self.bottomBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.bottomBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.bottomBar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-        [self.bottomBar.topAnchor constraintEqualToAnchor:self.bottomLayoutGuide.topAnchor constant:-46],
+        [self.bottomBar.topAnchor constraintEqualToAnchor:bottomAnchorRef constant:-46],
 
         [self.bottomSeparator.topAnchor constraintEqualToAnchor:self.bottomBar.topAnchor],
         [self.bottomSeparator.leadingAnchor constraintEqualToAnchor:self.bottomBar.leadingAnchor],
@@ -462,7 +476,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
         [barStack.topAnchor constraintEqualToAnchor:self.bottomBar.topAnchor],
         [barStack.leadingAnchor constraintEqualToAnchor:self.bottomBar.leadingAnchor],
         [barStack.trailingAnchor constraintEqualToAnchor:self.bottomBar.trailingAnchor],
-        [barStack.bottomAnchor constraintEqualToAnchor:self.bottomLayoutGuide.topAnchor],
+        [barStack.bottomAnchor constraintEqualToAnchor:bottomAnchorRef],
 
         [self.tabsCountLabel.centerXAnchor constraintEqualToAnchor:self.tabsButton.centerXAnchor],
         [self.tabsCountLabel.centerYAnchor constraintEqualToAnchor:self.tabsButton.centerYAnchor constant:1],
