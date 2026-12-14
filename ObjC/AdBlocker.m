@@ -159,9 +159,23 @@
     "}catch(e){}})();";
 }
 
-+ (NSString *)ios10CompatScriptSource {
-    return
++ (NSString *)ios10CompatScriptSourceLowRAM:(BOOL)lowRAM {
+    NSString *lowRAMJS = lowRAM
+        ? @"try{Object.defineProperty(window,'devicePixelRatio',{get:function(){return 1;},configurable:true});}catch(e){}"
+          @"if(/(^|\\.)youtube\\.com$/i.test(location.hostname)){"
+          @"var ys=document.createElement('style');ys.type='text/css';"
+          @"ys.appendChild(document.createTextNode('ytm-video-preview,.video-preview-container,ytd-moving-thumbnail-renderer{display:none!important;}'));"
+          @"(document.head||document.documentElement).appendChild(ys);"
+          @"var _sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(k,v){"
+          @"if(k==='src'&&this.tagName==='IMG'&&typeof v==='string'&&v.indexOf('ytimg.com')!==-1){"
+          @"v=v.replace(/\\/(maxresdefault|hq720|sddefault)\\.(jpg|webp)/,'/mqdefault.jpg');"
+          @"}return _sa.call(this,k,v);};"
+          @"}"
+        : @"";
+
+    return [NSString stringWithFormat:
     @"(function(){try{"
+    "%@"
     // ES5 polyfills for APIs missing in iOS 10.3.3 WebKit (used by aniwatchtv/megacloud/jwplayer/videojs)
     "if(typeof window.globalThis==='undefined'){window.globalThis=window;}"
     "if(typeof window.queueMicrotask!=='function'){window.queueMicrotask=function(fn){Promise.resolve().then(fn);};}"
@@ -180,14 +194,24 @@
     "if(typeof Element!=='undefined'&&!Element.prototype.replaceChildren){Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);for(var i=0;i<arguments.length;i++){var n=arguments[i];this.appendChild(typeof n==='string'?document.createTextNode(n):n);}};}"
     "if(typeof window.AbortController==='undefined'){window.AbortController=function(){this.signal={aborted:false,addEventListener:function(){},removeEventListener:function(){}};};window.AbortController.prototype.abort=function(){this.signal.aborted=true;};}"
     "if(typeof window.ResizeObserver==='undefined'){window.ResizeObserver=function(cb){this._cb=cb;};window.ResizeObserver.prototype.observe=function(el){var self=this;setTimeout(function(){try{if(self._cb&&el)self._cb([{target:el,contentRect:el.getBoundingClientRect()}]);}catch(e){}},50);};window.ResizeObserver.prototype.unobserve=function(){};window.ResizeObserver.prototype.disconnect=function(){};}"
-    "if(typeof window.IntersectionObserver==='undefined'){window.IntersectionObserver=function(cb){this._cb=cb;};window.IntersectionObserver.prototype.observe=function(el){var self=this;setTimeout(function(){try{if(self._cb&&el)self._cb([{target:el,isIntersecting:true,intersectionRatio:1,boundingClientRect:el.getBoundingClientRect()}]);}catch(e){}},50);};window.IntersectionObserver.prototype.unobserve=function(){};window.IntersectionObserver.prototype.disconnect=function(){};}"
+    // Viewport-checked IntersectionObserver (prevents infinite-scroll OOM on YouTube/feed sites)
+    "if(typeof window.IntersectionObserver==='undefined'){"
+    "var _ioList=[];var _ioTimer=null;"
+    "function _ioCheck(){_ioTimer=null;var vh=window.innerHeight||768;for(var i=0;i<_ioList.length;i++){var o=_ioList[i];var entries=[];for(var j=0;j<o._els.length;j++){var item=o._els[j];if(!item||item.seen)continue;try{var r=item.el.getBoundingClientRect();if((r.width>0||r.height>0)&&r.top<vh+120&&r.bottom>-120){item.seen=true;entries.push({target:item.el,isIntersecting:true,intersectionRatio:1,boundingClientRect:r});}}catch(e){}}if(entries.length&&o._cb){try{o._cb(entries,o);}catch(e){}}}}"
+    "function _ioSched(){if(!_ioTimer){_ioTimer=setTimeout(_ioCheck,250);}}"
+    "window.addEventListener('scroll',_ioSched,true);window.addEventListener('resize',_ioSched,false);"
+    "window.IntersectionObserver=function(cb){this._cb=cb;this._els=[];_ioList.push(this);};"
+    "window.IntersectionObserver.prototype.observe=function(el){if(!el)return;this._els.push({el:el,seen:false});_ioSched();};"
+    "window.IntersectionObserver.prototype.unobserve=function(el){this._els=this._els.filter(function(x){return x.el!==el;});};"
+    "window.IntersectionObserver.prototype.disconnect=function(){this._els=[];};"
+    "}"
     // Native HLS (.m3u8) fallback for iOS 10 (no MediaSource / hls.js)
     "function attachHLS(u){try{if(!u||typeof u!=='string'||u.indexOf('.m3u8')===-1)return;setTimeout(function(){try{var v=document.querySelector('video');if(v&&(!v.src||v.src.indexOf('blob:')===0)){v.setAttribute('playsinline','');v.setAttribute('webkit-playsinline','');v.setAttribute('controls','');v.src=u;v.load();}}catch(e){}},250);}catch(e){}}"
     "if(!window.MediaSource){"
     "if(window.fetch){var _cf=window.fetch;window.fetch=function(i,o){var u=(typeof i==='string')?i:(i&&i.url);if(u)attachHLS(u);return _cf.apply(this,arguments);};}"
     "if(window.XMLHttpRequest){var _cx=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){if(u)attachHLS(String(u));return _cx.apply(this,arguments);};}"
     "}"
-    "}catch(e){}})();";
+    "}catch(e){}})();", lowRAMJS];
 }
 
 @end

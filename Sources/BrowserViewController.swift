@@ -253,8 +253,9 @@ final class BrowserViewController: UIViewController {
 
     private func applyUserScripts(to ucc: WKUserContentController) {
         ucc.removeAllUserScripts()
+        let lowRAM = ProcessInfo.processInfo.physicalMemory <= 1600 * 1024 * 1024
         ucc.addUserScript(WKUserScript(
-            source: AdBlocker.ios10CompatScriptSource,
+            source: AdBlocker.ios10CompatScriptSource(lowRAM: lowRAM),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false
         ))
@@ -667,6 +668,7 @@ extension BrowserViewController: WKNavigationDelegate {
         crashTimestamps.append(now)
 
         if crashTimestamps.count <= 2 && !activeTab.urlString.isEmpty {
+            URLCache.shared.removeAllCachedResponses()
             webView.reload()
         } else {
             showInlineError(

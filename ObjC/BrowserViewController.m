@@ -530,7 +530,8 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
 
 - (void)applyUserScriptsToController:(WKUserContentController *)ucc {
     [ucc removeAllUserScripts];
-    WKUserScript *compat = [[WKUserScript alloc] initWithSource:[LiteAdBlocker ios10CompatScriptSource]
+    BOOL lowRAM = ([NSProcessInfo processInfo].physicalMemory <= 1600ULL * 1024ULL * 1024ULL);
+    WKUserScript *compat = [[WKUserScript alloc] initWithSource:[LiteAdBlocker ios10CompatScriptSourceLowRAM:lowRAM]
                                                   injectionTime:WKUserScriptInjectionTimeAtDocumentStart
                                                forMainFrameOnly:NO];
     [ucc addUserScript:compat];
@@ -947,6 +948,7 @@ static NSString *LiteErrorPageHTML(NSString *title, NSString *message, NSString 
     self.crashTimestamps = recent;
 
     if (recent.count <= 2 && [self activeTab].urlString.length > 0) {
+        [[NSURLCache sharedURLCache] removeAllCachedResponses];
         [webView reload];
     } else {
         NSString *failedURL = [self activeTab].urlString.length > 0 ? [self activeTab].urlString : nil;

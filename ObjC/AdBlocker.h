@@ -5,6 +5,6 @@
 
 + (BOOL)isBlockedURL:(NSURL *)url mainFrameHost:(NSString *)mainFrameHost;
 + (NSString *)userScriptSource;
-+ (NSString *)ios10CompatScriptSource;
++ (NSString *)ios10CompatScriptSourceLowRAM:(BOOL)lowRAM;
 
 @end
